@@ -18,6 +18,8 @@ const quantidadeField = document.getElementById('quantidadeField');
 let descricaoSelect;
 let itensSelecionadosMultipla = [];
 let modoMultiplaAtivo = false;
+let ultimaGeracaoRequisicao = 0;
+let ultimaPesquisaId = 0;
 
 function montarUrlItens(path, termo) {
     const params = new URLSearchParams();
@@ -111,6 +113,13 @@ function selecionarItemRecente(descricao, unidade, quantidadeDisponivel) {
 
 areaSelect.addEventListener('change', () => {
     carregarItensRecentes();
+    // Limpar cache e valor do autocomplete para forçar nova pesquisa com a nova área
+    if (descricaoSelect) {
+        descricaoSelect.clear();
+        descricaoSelect.clearOptions();
+    }
+    // Incrementar geração para invalidar requisições em andamento
+    ultimaGeracaoRequisicao++;
 });
 
 modoSelecaoMultipla.addEventListener('change', () => {
@@ -272,6 +281,9 @@ document.addEventListener('DOMContentLoaded', function() {
         labelField: 'descricao',
         searchField: 'descricao',
         load: async function(query, callback) {
+            const geracaoRequisicao = ultimaGeracaoRequisicao;
+            const pesquisaId = ++ultimaPesquisaId;
+
             if (query.length < 2) {
                 callback();
                 return;
@@ -292,6 +304,21 @@ document.addEventListener('DOMContentLoaded', function() {
             try {
                 const response = await fetch('/api/itens/sugestoes?' + params.toString());
                 const data = await response.json();
+
+                // Ignorar resposta se a geração mudou durante a requisição
+                if (geracaoRequisicao !== ultimaGeracaoRequisicao) {
+                    console.log('Resposta ignorada: requisição obsoleta (geração ' + geracaoRequisicao + ' != ' + ultimaGeracaoRequisicao + ')');
+                    callback();
+                    return;
+                }
+
+                // Ignorar resposta se uma pesquisa mais recente foi iniciada
+                if (pesquisaId !== ultimaPesquisaId) {
+                    console.log('Resposta ignorada: pesquisa mais recente iniciada (pesquisa ' + pesquisaId + ' != ' + ultimaPesquisaId + ')');
+                    callback();
+                    return;
+                }
+
                 const dataWithIds = data.map((item, index) => ({
                     ...item,
                     id: `${item.descricao}|${item.unidade}`
